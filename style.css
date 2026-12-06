@@ -378,7 +378,7 @@ tr.ants td{background:transparent}
 .season{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .season:first-child{border-top:0}
 .season .ring{width:52px;height:52px}.season .ring b{width:42px;height:42px;font-size:13px}
-.season b{font-size:14px;font-weight:550;display:block}.season span{font-size:12px;color:var(--mute)}
+.season>div:last-child b{font-size:14px;font-weight:550;display:block}.season>div:last-child span{font-size:12px;color:var(--mute)}
 
 /* Crook */
 .vet{margin-top:14px;padding:14px;border-radius:18px;background:var(--card-solid);cursor:pointer}

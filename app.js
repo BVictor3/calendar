@@ -262,7 +262,11 @@ function enterSpace(sid){
   listen(query(col('nudges'), where('from', '==', uid)), s => { st.nudgesOut = docs(s); scheduleRender(); });
   listen(query(col('inbox'), where('owner', '==', uid)), s => { st.inbox = docs(s); scheduleRender(); });
   listen(col('birthdays'), s => { st.birthdays = docs(s); scheduleRender(); }, 'birthdays');
-  listen(col('dash'), s => { st.dash = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); scheduleRender(); }, 'dash');
+  // One listener per document: the rules only allow these names, and Firestore rejects a query over the whole
+  // collection when a rule depends on the document's name.
+  st.dash = {};
+  for (const k of ['chores', 'dog', 'car', 'bills', 'routine'])
+    listen(doc(col('dash'), k), s => { if (s.exists()) st.dash[k] = s.data(); else delete st.dash[k]; scheduleRender(); }, 'dash');
 }
 
 // A nudge is shown once: closing it (× or 👍) marks it read for good.
