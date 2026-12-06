@@ -435,6 +435,8 @@ dialog.wide,dialog.mid{background:#fbf9f6}
 .sheet .head p{margin:2px 0 0;color:var(--mute);font-size:14px}
 .sheet .x{margin-left:auto;width:44px;height:44px;border-radius:14px;border:0;background:var(--soft);color:var(--ink);font-size:20px;cursor:pointer;flex:none}
 .dgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.dgrid>div,.two-col>div,.panel,.frm,.sup{min-width:0}
+.frm input,.frm select,.slide input,.idate,.add input{min-width:0;max-width:100%}
 .panel{background:var(--soft);border-radius:22px;padding:18px}
 .panel+.panel{margin-top:12px}
 .panel h4{margin:0 0 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
@@ -479,7 +481,7 @@ dialog.wide,dialog.mid{background:#fbf9f6}
 
 @media (max-width:900px){
   .c5,.c4,.c3,.c8{grid-column:span 12}
-  .two-col,.dgrid{grid-template-columns:1fr}
+  .two-col,.dgrid{grid-template-columns:minmax(0,1fr)}
   .cats{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:600px){
