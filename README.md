@@ -2,6 +2,9 @@
 
 Calendar pentru doi. Fiecare eveniment poate fi **partajat** (îl vedeți amândoi) sau **privat** (doar tu îl vezi).
 
+- **🏠 Acasă**: totul dintr-o privire. Sus sunt pătrățele pe categorii, cu numărul de lucruri și ce e urgent. Dedesubt: azi și mâine, zilele de naștere din următoarele 60 de zile, sarcinile de casă pe zile (cu durată și camere pe rând), mașina (acte cu termen, întreținere după km, trusă, anvelope cu fereastra de schimb), Crook (mâncarea estimată după cât a mai rămas, salon, pastilă, vaccin, veterinar, de cumpărat), rutina de dimineață a fiecăruia și plățile lunare. Totul se poate modifica și e comun pentru amândoi.
+- **🎁 Idei de cadou**: în Zile de naștere, apeși pe un nume și notezi ce-i place, idei de cadou și ce i-ați luat în anii trecuți.
+- **Temă** luminoasă, întunecată sau automată, plus tabul de pornire, alese din ⚙️ Setări.
 - **⏱ Acum**: următorul eveniment cu numărătoare inversă, ora de pregătire și ora de plecare.
 - **💌 Mementouri între voi**: trimiți un memento pe evenimentul celuilalt, dacă el sau ea l-a permis. Statusul „a văzut / a plecat / a ajuns” îl vedeți amândoi.
 - **Introducere rapidă**: scrii „dentist luni 17” și evenimentul e creat. Ce nu are dată merge în 📥 Inbox.
@@ -43,6 +46,7 @@ Apoi deschizi <http://localhost:8000>. `localhost` e autorizat implicit în Fire
 | Fișier | Rol |
 |---|---|
 | `index.html`, `style.css`, `app.js` | aplicația |
+| `home.js`, `img/` | tabul Acasă și pozele lui |
 | `firebase-config.js` | legătura cu proiectul Firebase |
 | `firestore.rules` | cine ce poate citi și scrie |
 | `sw.js`, `manifest.webmanifest`, `icons/` | instalare pe telefon și funcționare offline |

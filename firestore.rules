@@ -56,6 +56,11 @@ service cloud.firestore {
           && (request.resource.data.year == null || request.resource.data.year is int);
       }
 
+      // The "Acasă" tab: chores, Crook, the car, monthly bills and morning routines. Shared by both members.
+      match /dash/{d} {
+        allow read, write: if isMember(sid) && d in ['chores', 'dog', 'car', 'bills', 'routine'];
+      }
+
       // Undated to-dos, private to their owner.
       match /inbox/{iid} {
         allow read, update, delete: if isMember(sid) && resource.data.owner == uid();

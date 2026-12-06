@@ -1,10 +1,11 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc,
-         addDoc, deleteDoc, collection, query, where, onSnapshot, arrayUnion, serverTimestamp }
+import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, persistentSingleTabManager, doc, getDoc, setDoc, updateDoc,
+         addDoc, deleteDoc, deleteField, collection, query, where, onSnapshot, arrayUnion, serverTimestamp }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
+import { createHome } from './home.js';
 
 /* ---------- Constants & helpers ---------- */
 const MIN = 6e4;
@@ -98,11 +99,18 @@ if (String(firebaseConfig.apiKey).startsWith('PASTE')){
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 let db;
-try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); }
+// On a phone the app runs in one tab, and after a reload (e.g. Firefox's pull-to-refresh) the old page may still hold
+// the offline cache for a while, leaving the new one waiting with an empty screen. There, take the cache over at once;
+// on a computer keep sharing it between tabs.
+const oneTab = matchMedia('(pointer: coarse)').matches;
+try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: oneTab
+  ? persistentSingleTabManager({ forceOwnership:true }) : persistentMultipleTabManager() }) }); }
 catch { db = getFirestore(app); }
 
 /* ---------- State ---------- */
-const st = { user:null, sid:null, space:null, mine:[], shared:[], nudgesIn:[], nudgesOut:[], inbox:[], birthdays:[], view:lsGet('cal.view','now'), unsub:[], loaded:{}, denied:new Set() };
+// The tab shown at start: the one chosen in Settings, or the last one used.
+const startView = () => { const s = lsGet('cal.start', 'last'); return s === 'last' ? lsGet('cal.view', 'now') : s; };
+const st = { user:null, sid:null, space:null, mine:[], shared:[], nudgesIn:[], nudgesOut:[], inbox:[], birthdays:[], dash:{}, view:startView(), unsub:[], loaded:{}, denied:new Set() };
 let weekStart = mondayOf(new Date());
 // The "Calendar" tab shows a month grid, a week strip or a day timeline, all around one selected day.
 let calView = lsGet('cal.calview', 'week');
@@ -125,6 +133,18 @@ onAuthStateChanged(auth, async user => {
   if (!user) return showLogin();
   try {
     const joinId = new URLSearchParams(location.search).get('join');
+    // Known calendar: open it right away and check the profile in the background.
+    const known = lsGet('cal.sid.' + user.uid, '');
+    if (known && !joinId){
+      enterSpace(known);
+      getDoc(doc(db, 'users', user.uid)).then(snap => {
+        const sid = snap.data()?.spaceId;
+        if (st.user !== user || sid === known) return;
+        lsSet('cal.sid.' + user.uid, sid || '');
+        if (sid) enterSpace(sid); else { stopListeners(); st.sid = null; st.space = null; $('#header').hidden = true; showOnboarding(); }
+      }).catch(() => {});
+      return;
+    }
     const prof = (await getDoc(doc(db, 'users', user.uid))).data();
     if (joinId && prof?.spaceId !== joinId) return showJoin(joinId, prof);
     if (joinId) history.replaceState(null, '', location.pathname);
@@ -229,6 +249,8 @@ const docs = s => s.docs.map(d => ({ id:d.id, ...d.data() }));
 const shownNudges = new Set();
 
 function enterSpace(sid){
+  stopListeners();
+  lsSet('cal.sid.' + me(), sid);
   st.sid = sid; st.loaded = {};
   $('#header').hidden = false;
   main.innerHTML = '<div class="center meta">Se încarcă…</div>';
@@ -240,6 +262,7 @@ function enterSpace(sid){
   listen(query(col('nudges'), where('from', '==', uid)), s => { st.nudgesOut = docs(s); scheduleRender(); });
   listen(query(col('inbox'), where('owner', '==', uid)), s => { st.inbox = docs(s); scheduleRender(); });
   listen(col('birthdays'), s => { st.birthdays = docs(s); scheduleRender(); }, 'birthdays');
+  listen(col('dash'), s => { st.dash = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); scheduleRender(); }, 'dash');
 }
 
 // A nudge is shown once: closing it (× or 👍) marks it read for good.
@@ -347,17 +370,19 @@ function render(){
   if (!st.sid) return;
   if (!st.space){ main.innerHTML = '<div class="center meta">Se încarcă…</div>'; return; }
   renderHeader();
+  home.refresh();
   if (typing()){ renderPending = true; return; }
   renderPending = false;
-  ({ now:renderNow, week:renderCalendar, agenda:renderAgenda, inbox:renderInbox, bday:renderBirthdays }[st.view] || renderNow)();
+  ({ home:home.render, now:renderNow, week:renderCalendar, agenda:renderAgenda, inbox:renderInbox, bday:renderBirthdays }[st.view] || renderNow)();
 }
 
+const TABS = [['home','🏠 Acasă'],['now','⏱ Acum'],['week','🗓 Calendar'],['agenda','📋 Agendă'],['inbox','📥 Inbox'],['bday','🎂 Zile de naștere']];
 function renderHeader(){
   $('#meChip').innerHTML = `<span class="dot" style="background:${COLOR[keyOf(me())]}"></span>${esc(nm(me()))}`
     + (partner() ? ` &amp; <span class="dot" style="background:${COLOR[keyOf(partner())]}"></span>${esc(nm(partner()))}` : '');
   const nudN = st.nudgesIn.filter(x => !x.read).length;
-  const tabs = [['now','⏱ Acum',nudN],['week','🗓 Calendar'],['agenda','📋 Agendă'],['inbox','📥 Inbox',st.inbox.length],['bday','🎂 Zile de naștere']];
-  $('#tabs').innerHTML = tabs.map(([k,l,c]) =>
+  const counts = { now:nudN, inbox:st.inbox.length };
+  $('#tabs').innerHTML = TABS.map(([k,l]) => [k,l,counts[k]]).map(([k,l,c]) =>
     `<button data-act="tab" data-arg="${k}" class="${st.view === k ? 'on' : ''}">${l}${c ? ` <span class="count">${c}</span>` : ''}</button>`).join('');
 }
 
@@ -600,14 +625,14 @@ function renderBirthdays(){
       <span class="btns"><button class="btn primary">Salvează</button><button type="button" class="btn" data-act="bdCancel">Renunță</button></span></form></td></tr>`;
     const next = nextBirthday(b), days = daysUntil(next), age = b.year ? +next.slice(0, 4) - b.year : null;
     return `<tr class="${days === 0 ? 'ants' : ''}">
-      <td><b>${esc(b.name)}</b><div class="meta">${days === 0 ? '🎉 azi' : days === 1 ? 'mâine' : `peste ${deTxt(days, 'zile')}`}${age ? ` · împlinește ${ageTxt(age)}` : ''}</div></td>
+      <td><button class="bdname" data-h="bd" data-id="${b.id}">${esc(b.name)}${(b.ideas || []).length ? ` <span class="gchip">🎁 ${b.ideas.length}</span>` : ''}</button><div class="meta">${days === 0 ? '🎉 azi' : days === 1 ? 'mâine' : `peste ${deTxt(days, 'zile')}`}${age ? ` · împlinește ${ageTxt(age)}` : ''}</div></td>
       <td>${bdLabel(b)}</td>
       <td class="bdact"><button class="chip" data-act="bdEdit" data-arg="${b.id}" aria-label="Modifică">✏️</button>
         <button class="chip" data-act="bdDel" data-arg="${b.id}" aria-label="Șterge">🗑</button></td></tr>`;
   };
   main.innerHTML = `<div class="stack">
     <section class="card"><h2>🎂 Zile de naștere</h2>
-      <div class="meta" style="margin-bottom:10px">Le vedeți amândoi și apar automat în calendar, în fiecare an.</div>
+      <div class="meta" style="margin-bottom:10px">Le vedeți amândoi și apar automat în calendar, în fiecare an. Apasă pe un nume ca să notezi ce-i place și idei de cadou.</div>
       <form class="bdform" id="bdAdd">${bdInputs()}<button class="btn primary">Adaugă</button></form>
     </section>
     ${st.denied.has('birthdays') ? `<div class="warn">⚠️ Firebase nu dă acces la zilele de naștere. Verifică dacă regulile publicate în
@@ -649,6 +674,25 @@ function renderInbox(){
 
 /* ---------- Dialogs ---------- */
 const dlg = $('#dlg'), body = $('#dlgBody');
+// Every dialog opens through here. It also adds a history entry, so the phone's Back button closes the dialog
+// instead of leaving the app. `dlgEntry` says whether that entry is the current one; one flag instead of reading
+// history.state, because history.back() is asynchronous and a quick close/reopen must not go back twice.
+let dlgEntry = false, ownBack = false;
+function openDlg(cls = ''){
+  dlg.className = cls;
+  if (dlg.open) return;
+  dlg.showModal();
+  if (!dlgEntry){ history.pushState({ dlg:true }, ''); dlgEntry = true; }
+}
+dlg.addEventListener('close', () => {
+  dlg.className = ''; home.closed();
+  if (dlgEntry){ dlgEntry = false; ownBack = true; history.back(); }
+});
+addEventListener('popstate', () => {
+  if (ownBack){ ownBack = false; return; }
+  if (dlgEntry){ dlgEntry = false; dlg.close(); }
+});
+if (history.state?.dlg) history.replaceState(null, '');
 const minOpts = v => [...new Set([...MIN_OPTS, +v || 0])].sort((a,b) => a-b)
   .map(m => `<option value="${m}" ${m === (+v || 0) ? 'selected' : ''}>${m ? m + ' min' : '—'}</option>`).join('');
 
@@ -753,7 +797,7 @@ function openEvent(e, preset = {}){
     dlg.close();
     toast({ html:`✅ Salvat: ${v.emoji} ${esc(v.title)} · ${relDay(v.date)}, ${v.start}` });
   };
-  dlg.showModal();
+  openDlg();
 }
 
 function openReadOnly(e){
@@ -775,13 +819,19 @@ function openReadOnly(e){
   body.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => send(b.dataset.nudge));
   $('#nudgeSend')?.addEventListener('click', () => send($('#nudgeTxt').value.trim()));
   $('#cancel').onclick = () => dlg.close();
-  dlg.showModal();
+  openDlg();
 }
 
 function openSettings(){
   const p = partner(), notif = 'Notification' in window ? Notification.permission : 'unsupported';
   body.innerHTML = `<form class="f" id="sf"><h2>⚙️ Setări</h2>
     <label>Numele tău în calendar<input name="name" value="${esc(nm(me()))}" maxlength="30"></label>
+    <div class="lbl">Temă</div>
+    <div class="seg themeseg">${[['auto','🌓 Automat'],['light','☀️ Luminos'],['dark','🌙 Întunecat']].map(([k,l]) =>
+      `<button type="button" data-theme-pick="${k}" class="${lsGet('cal.theme','auto') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <label>Tab deschis la pornire<select name="start">${[['last','Ultimul folosit'],...TABS.map(([k,l]) => [k,l])].map(([k,l]) =>
+      `<option value="${k}" ${lsGet('cal.start','last') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="meta" style="margin-top:-6px">Tema și tabul de pornire se rețin pe acest dispozitiv.</div>
     ${p ? `<div class="meta">Calendar comun cu <b>${esc(nm(p))}</b>.</div>`
         : `<div class="lbl">Link de invitație</div><div class="copy"><input readonly value="${esc(inviteLink())}"><button type="button" class="btn" data-act="share">Trimite</button></div>`}
     ${notif === 'default' ? '<button type="button" class="btn" id="notifBtn">🔔 Activează notificările pentru mementouri</button>'
@@ -793,6 +843,11 @@ function openSettings(){
   $('#cancel').onclick = () => dlg.close();
   $('#outBtn').onclick = () => { dlg.close(); signOut(auth); };
   $('#notifBtn')?.addEventListener('click', async () => { await Notification.requestPermission(); openSettings(); });
+  sf.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => {
+    lsSet('cal.theme', b.dataset.themePick); window.__applyTheme?.(b.dataset.themePick);
+    sf.querySelectorAll('[data-theme-pick]').forEach(x => x.classList.toggle('on', x === b));
+  });
+  sf.elements.start.onchange = () => lsSet('cal.start', sf.elements.start.value);
   sf.querySelector('[data-act="share"]')?.addEventListener('click', shareInvite);
   sf.onsubmit = ev => {
     ev.preventDefault();
@@ -800,9 +855,17 @@ function openSettings(){
     if (name) updateDoc(doc(db, 'spaces', st.sid), { [`names.${me()}`]:name }).catch(fail);
     dlg.close();
   };
-  if (!dlg.open) dlg.showModal();
+  openDlg();
 }
 dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
+
+const home = createHome({
+  st, esc, lsGet, lsSet, main, dlg, body, openDlg, toast, deleteField, COLOR,
+  me, nm, keyOf, events, expand, evStart, evEnd, toMin, minToHm, fmtDur, ageTxt, birthdaysIn, nextBirthday, daysUntil,
+  rerender:() => render(),
+  writeDash:(name, data, merge) => setDoc(doc(col('dash'), name), data, merge ? { merge:true } : {}).catch(fail),
+  updateBirthday:(id, data) => updateDoc(doc(col('birthdays'), id), data).catch(fail),
+});
 $('#settingsBtn').onclick = openSettings;
 
 async function shareInvite(){
@@ -909,13 +972,21 @@ qc.addEventListener('keydown', ev => {
 });
 
 /* ---------- Start ---------- */
-setInterval(() => { if (st.view === 'now' && !dlg.open) render(); }, 30000);
+// If starting up hangs, say so and offer a reload instead of leaving an empty screen.
+setTimeout(() => {
+  if (st.space || main.querySelector('.hero')) return;
+  main.innerHTML = `<div class="hero"><div class="logo">⏳</div><h1>Durează mai mult ca de obicei</h1>
+    <p class="meta">Verifică dacă ai internet. Dacă tot nu se încarcă, reîncarcă aplicația.</p>
+    <button class="btn primary big" id="reloadBtn">Reîncarcă</button></div>`;
+  $('#reloadBtn').onclick = () => location.reload();
+}, 12000);
+setInterval(() => { if ((st.view === 'now' || st.view === 'home') && !dlg.open) render(); }, 30000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).catch(() => {});
 
 /* ---------- Auto-update ---------- */
 // An open (or installed) app keeps running the code it started with. Compare the files' ETag/Last-Modified
 // with the ones seen at startup; when they change, reload — but only when nothing is being typed or edited.
-const APP_FILES = ['index.html', 'app.js', 'style.css', 'firebase-config.js'];
+const APP_FILES = ['index.html', 'app.js', 'home.js', 'style.css', 'firebase-config.js'];
 let bootVersion = null, updateReady = false;
 const remoteVersion = () => Promise.all(APP_FILES.map(f => fetch(f, { method:'HEAD', cache:'no-store' })
   .then(r => r.headers.get('etag') || r.headers.get('last-modified') || String(r.status)))).then(v => v.join('|'));

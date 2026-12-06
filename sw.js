@@ -1,6 +1,7 @@
 // Network-first for the app shell so updates show up right away; cache is the offline fallback.
-const CACHE = 'calendar-v3';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'calendar-v4';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'home.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
+  'img/car.webp', 'img/crook1.webp', 'img/crook2.webp', 'img/crook3.webp', 'img/crook4.webp', 'img/crook5.webp'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

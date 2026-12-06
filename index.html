@@ -9,6 +9,17 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<script>
+  // Theme before the first paint: the choice from Settings, or the system's when set to automatic.
+  (function(){
+    var t = 'auto'; try { t = localStorage.getItem('cal.theme') || 'auto'; } catch (e) {}
+    var mq = matchMedia('(prefers-color-scheme: dark)');
+    function apply(){ document.documentElement.dataset.theme = t === 'dark' || (t === 'auto' && mq.matches) ? 'dark' : 'light'; }
+    window.__applyTheme = function(v){ t = v; apply(); };
+    if (mq.addEventListener) mq.addEventListener('change', apply);
+    apply();
+  })();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
